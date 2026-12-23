@@ -2,8 +2,8 @@
 
 Active （執行中） when the two trackers are within proximity_m of each
 other and both have moved at least move_m from their anchors (together).
-Inactive （非執行中） when they separate beyond proximity_m, or both stay
-stationary for stationary_s.
+Inactive （非執行中） when they separate beyond proximity_m, or the vehicle tracker
+has not moved move_m within stationary_s.
 """
 from __future__ import annotations
 import math
@@ -42,10 +42,6 @@ class PairLogic:
             if haversine_m(*self.pos[role], lat, lon) > self.max_jump_m: return False
         self.pos[role]=(lat,lon)
         self.anchor.setdefault(role,(lat,lon))
-        if role not in self.still_anchor:
-            self.still_anchor[role]=(lat,lon)
-        elif haversine_m(*self.still_anchor[role], lat, lon) > self.still_m:
-            self.still_anchor[role]=(lat,lon); self.last_move_ts=ts
         self._evaluate(ts)
         return True
 
@@ -56,6 +52,7 @@ class PairLogic:
         for r in list(self.pos):
             if r in self.anchor and haversine_m(*self.anchor[r], *self.pos[r]) >= self.move_m:
                 self.move_ts[r]=ts; self.anchor[r]=self.pos[r]
+                if r=="vehicle": self.last_move_ts=ts  # stationary = vehicle only
         d=self.distance_m()
         if d is None: return
         if self.active:
@@ -64,7 +61,7 @@ class PairLogic:
             return
         if d <= self.proximity_m and len(self.move_ts)==2:
             if abs(self.move_ts["vehicle"]-self.move_ts["phone"]) <= self.together_window_s:
-                self.active=True; self.last_move_ts=ts
+                self.active=True
 
     def status(self, ts):
         if self.active and self.last_move_ts is not None and ts-self.last_move_ts >= self.stationary_s:

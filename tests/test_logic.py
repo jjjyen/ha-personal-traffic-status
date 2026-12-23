@@ -8,7 +8,8 @@ assert l.status(60)=="inactive"
 # both move ~334m together, still close -> active
 l.update("vehicle",25.003,121.0,20,120); l.update("phone",25.003,121.0,20,130)
 assert l.status(130)=="active", l.status(130)
-# stationary 5 min -> inactive
+# vehicle moves <200m and phone keeps moving: still exits after 5 min
+l.update("vehicle",25.0035,121.0,20,200); l.update("phone",25.0035,121.0,20,400)
 assert l.status(130+301)=="inactive"
 # separate >200m -> inactive
 l2=PairLogic(); l2.update("vehicle",25.0,121.0,20,0); l2.update("phone",25.0,121.0,20,0)
