@@ -1,13 +1,14 @@
 # Personal Traffic Status
 
-Home Assistant custom integration (HACS) that derives a personal traffic
-status sensor （非移動 / 騎車中 / 開車中） from multiple device trackers.
+Home Assistant custom integration (HACS). Add one entry per activity
+(e.g. 騎車， 開車）; each entry takes a vehicle tracker and a phone tracker.
 
-Riding is reported only when at least N trackers (default 2) each move more
-than a configurable distance (default 200 m) within a time window
-(default 15 min). Single-tracker GPS drift therefore does not trigger it.
-Bogus points (gps_accuracy 0, implausible jumps) are ignored. An optional
-binary sensor (e.g. Android Auto) reports driving.
+The sensor reports 執行中 when the two trackers are within the configured
+distance of each other (default 200 m) and both have moved at least the
+configured distance (default 200 m) together. It returns to 非執行中 when
+the trackers separate beyond that distance, or both stay stationary for
+the configured time (default 5 min). Bogus points (gps_accuracy 0,
+implausible jumps) are ignored.
 
-Install via HACS as a custom repository, then add the integration and pick
-your trackers.
+Install via HACS as a custom repository, then add the integration once
+per activity and pick the trackers.

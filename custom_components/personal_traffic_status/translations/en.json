@@ -1,1 +1,1 @@
-{"config":{"step":{"user":{"data":{"distance_m":"Movement distance","driving_entity":"Driving binary sensor (optional)","required":"Trackers required moving","trackers":"Trackers","window_min":"Time window"},"title":"Personal Traffic Status"}}}}
+{"config":{"step":{"user":{"title":"Personal Traffic Status","data":{"name":"Name (e.g. 騎車 / 開車)","vehicle_tracker":"Vehicle tracker","phone_tracker":"Phone tracker","proximity_m":"Max distance between trackers","move_m":"Together-move distance","stationary_min":"Stationary minutes to stop"}}}}}
