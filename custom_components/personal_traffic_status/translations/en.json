@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"data":{"distance_m":"Movement distance","driving_entity":"Driving binary sensor (optional)","required":"Trackers required moving","trackers":"Trackers","window_min":"Time window"},"title":"Personal Traffic Status"}}}}

@@ -1,0 +1,10 @@
+DOMAIN = "personal_traffic_status"
+CONF_TRACKERS = "trackers"
+CONF_DISTANCE_M = "distance_m"
+CONF_WINDOW_MIN = "window_min"
+CONF_REQUIRED = "required"
+CONF_DRIVING_ENTITY = "driving_entity"
+DEFAULT_DISTANCE_M = 200
+DEFAULT_WINDOW_MIN = 15
+DEFAULT_REQUIRED = 2
+MAX_PLAUSIBLE_JUMP_M = 50000
