@@ -40,7 +40,11 @@ class PairStatusSensor(SensorEntity):
         self._refresh()
     def _feed(self,eid,state):
         a=state.attributes
-        self._logic.update(self._roles[eid],a.get("latitude"),a.get("longitude"),a.get("gps_accuracy"),time.time())
+        # Feed the point's own timestamp, not arrival time: the logic
+        # only judges distance on time-aligned points, and seeding both
+        # trackers as "now" would fabricate alignment.
+        ts=state.last_updated.timestamp() if state.last_updated else time.time()
+        self._logic.update(self._roles[eid],a.get("latitude"),a.get("longitude"),a.get("gps_accuracy"),ts)
     @callback
     def _handle(self,event):
         ns=event.data.get("new_state")
@@ -56,6 +60,8 @@ class PairStatusSensor(SensorEntity):
     @property
     def extra_state_attributes(self):
         d=self._logic.distance_m()
+        aligned=self._logic.aligned_distance_m()
         return {"distance_m": round(d) if d is not None else None,
+                "aligned_distance_m": round(aligned) if aligned is not None else None,
                 "vehicle_tracker": self._entry.data.get(CONF_VEHICLE_TRACKER),
                 "phone_tracker": self._entry.data.get(CONF_PHONE_TRACKER)}
