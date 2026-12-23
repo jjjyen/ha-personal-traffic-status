@@ -1,6 +1,6 @@
 # Personal Traffic Status
 
-Home Assistant custom integration (HACS). Add one entry per activity
+Home Assistant custom integration (marketplace / HACS custom repository). Add one entry per activity
 (e.g. 騎車， 開車）; each entry takes a vehicle tracker and a phone tracker.
 
 The sensor reports 執行中 when the two trackers are within the configured
@@ -55,5 +55,19 @@ Attributes: `distance_m` is the raw distance between the latest points
 speed-corrected distance actually judged, or null when the latest
 points are not aligned.
 
-Install via HACS as a custom repository, then add the integration once
-per activity and pick the trackers.
+## Location refresh (v0.4.0)
+
+Each entry can optionally take a vehicle update-location button
+(e.g. a SmartTag's `button.white_update_location`) and a refresh
+interval (default 5 min). While the entry is 非執行中 the button is
+pressed once per interval, so a fresh vehicle point is ready at
+departure; while 執行中 it is never pressed (the tracker reports on
+its own while moving, and pressing only drains battery). The first
+press happens one interval after startup. An unavailable button is
+skipped silently. Attributes `update_button` and `last_refresh_press`
+show the configured button and the last press time. Entries without
+a button behave exactly as before. Configure it in the config flow
+or later under the entry's options.
+
+Install via marketplace (or HACS) as a custom repository, then add
+the integration once per activity and pick the trackers.

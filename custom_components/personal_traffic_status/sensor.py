@@ -1,17 +1,20 @@
 """Sensor: one per config entry （騎車/開車/...)."""
 from __future__ import annotations
+import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from .const import (CONF_NAME, CONF_VEHICLE_TRACKER, CONF_PHONE_TRACKER,
     CONF_PROXIMITY_M, CONF_MOVE_M, CONF_STATIONARY_MIN,
-    DEFAULT_PROXIMITY_M, DEFAULT_MOVE_M, DEFAULT_STATIONARY_MIN)
-from .logic import PairLogic
+    CONF_UPDATE_BUTTON, CONF_UPDATE_INTERVAL_MIN,
+    DEFAULT_PROXIMITY_M, DEFAULT_MOVE_M, DEFAULT_STATIONARY_MIN,
+    DEFAULT_UPDATE_INTERVAL_MIN)
+from .logic import PairLogic, RefreshLogic
 
+_LOGGER = logging.getLogger(__name__)
 LABELS={"active":"執行中","inactive":"非執行中"}
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -23,13 +26,17 @@ class PairStatusSensor(SensorEntity):
     def __init__(self, hass, entry):
         self.hass=hass; self._entry=entry
         self._attr_unique_id=f"{entry.entry_id}_pair_status"
-        d=entry.data
+        d={**entry.data, **entry.options}
+        self._config=d
         self._attr_name=d.get(CONF_NAME,"個人交通狀態")
         self._roles={d[CONF_VEHICLE_TRACKER]:"vehicle", d[CONF_PHONE_TRACKER]:"phone"}
         self._logic=PairLogic(
             proximity_m=float(d.get(CONF_PROXIMITY_M,DEFAULT_PROXIMITY_M)),
             move_m=float(d.get(CONF_MOVE_M,DEFAULT_MOVE_M)),
             stationary_s=float(d.get(CONF_STATIONARY_MIN,DEFAULT_STATIONARY_MIN))*60)
+        self._update_button=d.get(CONF_UPDATE_BUTTON) or None
+        interval_min=float(d.get(CONF_UPDATE_INTERVAL_MIN,DEFAULT_UPDATE_INTERVAL_MIN))
+        self._refresh=RefreshLogic(interval_s=interval_min*60) if self._update_button else None
         self._attr_native_value=LABELS["inactive"]
     async def async_added_to_hass(self):
         for eid in self._roles:
@@ -37,7 +44,7 @@ class PairStatusSensor(SensorEntity):
             if st: self._feed(eid,st)
         self.async_on_remove(async_track_state_change_event(self.hass,list(self._roles),self._handle))
         self.async_on_remove(async_track_time_interval(self.hass,self._tick,timedelta(seconds=30)))
-        self._refresh()
+        self._refresh_status()
     def _feed(self,eid,state):
         a=state.attributes
         # Feed the point's own timestamp, not arrival time: the logic
@@ -49,19 +56,44 @@ class PairStatusSensor(SensorEntity):
     def _handle(self,event):
         ns=event.data.get("new_state")
         if ns is not None: self._feed(event.data["entity_id"],ns)
-        self._refresh()
+        self._refresh_status()
     @callback
-    def _tick(self,_now): self._refresh()
+    def _tick(self,_now):
+        self._refresh_status()
+        self._maybe_press_refresh()
     @callback
-    def _refresh(self):
+    def _refresh_status(self):
         v=LABELS[self._logic.status(time.time())]
         if v!=self._attr_native_value:
             self._attr_native_value=v; self.async_write_ha_state()
+    @callback
+    def _maybe_press_refresh(self):
+        """Press the vehicle update-location button while 非執行中."""
+        if self._refresh is None:
+            return
+        st=self.hass.states.get(self._update_button)
+        available=st is not None and st.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        if not available:
+            _LOGGER.debug("refresh button %s unavailable, skipping", self._update_button)
+        if self._refresh.should_press(time.time(),
+                                      active=self._logic.active,
+                                      button_available=available):
+            _LOGGER.debug("pressing %s (entry inactive)", self._update_button)
+            self.hass.async_create_task(self.hass.services.async_call(
+                "button", "press", {"entity_id": self._update_button}))
+            self.async_write_ha_state()
     @property
     def extra_state_attributes(self):
         d=self._logic.distance_m()
         aligned=self._logic.aligned_distance_m()
-        return {"distance_m": round(d) if d is not None else None,
+        attrs={"distance_m": round(d) if d is not None else None,
                 "aligned_distance_m": round(aligned) if aligned is not None else None,
-                "vehicle_tracker": self._entry.data.get(CONF_VEHICLE_TRACKER),
-                "phone_tracker": self._entry.data.get(CONF_PHONE_TRACKER)}
+                "vehicle_tracker": self._config.get(CONF_VEHICLE_TRACKER),
+                "phone_tracker": self._config.get(CONF_PHONE_TRACKER)}
+        if self._update_button:
+            attrs["update_button"]=self._update_button
+            last=self._refresh.last_press_ts if self._refresh else None
+            attrs["last_refresh_press"]=(
+                datetime.fromtimestamp(last, tz=timezone.utc).isoformat()
+                if last is not None else None)
+        return attrs

@@ -210,3 +210,31 @@ class PairLogic:
         arrival only, never by the clock alone (update gaps must not
         false-exit)."""
         return "active" if self.active else "inactive"
+
+
+@dataclass
+class RefreshLogic:
+    """Vehicle location-refresh button pressing (v0.4.0).
+
+    While the entry is inactive, press the vehicle's update-location
+    button once per interval so a fresh point is ready at departure.
+    While active, never press (the tracker reports on its own while
+    moving; pressing only drains battery). First press happens one
+    interval after start, never sooner than the interval after the
+    previous press. An unavailable button is skipped without
+    consuming the slot, so it is retried on the next tick.
+    """
+    interval_s: float = 300
+    start_ts: float | None = None
+    last_press_ts: float | None = None
+
+    def should_press(self, now, active, button_available):
+        if self.start_ts is None:
+            self.start_ts = now
+        if active or not button_available:
+            return False
+        reference = self.last_press_ts if self.last_press_ts is not None else self.start_ts
+        if now - reference < self.interval_s:
+            return False
+        self.last_press_ts = now
+        return True

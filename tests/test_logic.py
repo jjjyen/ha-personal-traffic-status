@@ -269,3 +269,34 @@ class RideReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class RefreshLogicTests(unittest.TestCase):
+    def test_first_press_after_one_interval_when_inactive(self):
+        from logic import RefreshLogic
+        r = RefreshLogic(interval_s=300)
+        self.assertFalse(r.should_press(0, active=False, button_available=True))
+        self.assertFalse(r.should_press(299, active=False, button_available=True))
+        self.assertTrue(r.should_press(300, active=False, button_available=True))
+
+    def test_never_presses_while_active(self):
+        from logic import RefreshLogic
+        r = RefreshLogic(interval_s=300)
+        self.assertFalse(r.should_press(0, active=True, button_available=True))
+        self.assertFalse(r.should_press(10000, active=True, button_available=True))
+        self.assertIsNone(r.last_press_ts)
+
+    def test_unavailable_skips_without_consuming_slot(self):
+        from logic import RefreshLogic
+        r = RefreshLogic(interval_s=300)
+        self.assertFalse(r.should_press(0, active=False, button_available=True))
+        self.assertFalse(r.should_press(300, active=False, button_available=False))
+        self.assertTrue(r.should_press(330, active=False, button_available=True))
+
+    def test_interval_between_presses(self):
+        from logic import RefreshLogic
+        r = RefreshLogic(interval_s=300)
+        r.should_press(0, active=False, button_available=True)
+        self.assertTrue(r.should_press(300, active=False, button_available=True))
+        self.assertFalse(r.should_press(599, active=False, button_available=True))
+        self.assertTrue(r.should_press(600, active=False, button_available=True))
