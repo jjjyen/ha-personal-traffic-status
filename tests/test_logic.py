@@ -323,3 +323,22 @@ class EitherStationaryExitTests(unittest.TestCase):
         self.assertTrue(logic.active)
         feed(logic, "vehicle", 310, 1501)
         self.assertFalse(logic.active)
+
+
+class RefreshCandidateTests(unittest.TestCase):
+    def test_press_before_stationary_check(self):
+        logic = PairLogic()
+        feed(logic, "vehicle", 0, 1000)
+        feed(logic, "phone", 0, 1000)
+        logic.active = True
+        # 2 min stopped: too early
+        self.assertEqual(logic.refresh_candidates(1120), [])
+        # 3.5 min stopped, points stale: both candidates
+        self.assertEqual(sorted(logic.refresh_candidates(1210)),
+                         ["phone", "vehicle"])
+        # fresh point from phone: only vehicle remains
+        feed(logic, "phone", 5, 1200)
+        self.assertEqual(logic.refresh_candidates(1210), ["vehicle"])
+        # inactive: never
+        logic.active = False
+        self.assertEqual(logic.refresh_candidates(2000), [])

@@ -204,6 +204,23 @@ class PairLogic:
         self.move_ts.clear()
         self.anchor.clear()
 
+    def refresh_candidates(self, now, lead_s=120, stale_s=60):
+        """Roles whose update button should be pressed before the
+        stationary check: active, stopped for at least
+        stationary_s-lead_s, and no fresh point in stale_s. Pressing
+        gets a current point in hand so the 5-min exit fires on time
+        instead of one update interval late (2026-12-24 user ask)."""
+        if not self.active:
+            return []
+        out = []
+        for role, last_move in self.role_last_move_ts.items():
+            if now - last_move < self.stationary_s - lead_s:
+                continue
+            if role in self.pos and now - self.pos[role][2] < stale_s:
+                continue
+            out.append(role)
+        return out
+
     def status(self, ts):
         """Current status. Pure getter: exits are evaluated on point
         arrival only, never by the clock alone (update gaps must not

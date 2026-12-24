@@ -37,6 +37,15 @@ class PairStatusSensor(SensorEntity):
         self._update_button=d.get(CONF_UPDATE_BUTTON) or None
         interval_min=float(d.get(CONF_UPDATE_INTERVAL_MIN,DEFAULT_UPDATE_INTERVAL_MIN))
         self._refresh=RefreshLogic(interval_s=interval_min*60) if self._update_button else None
+        # Update-location button per role, derived from tracker id
+        # (device_tracker.white -> button.white_update_location);
+        # configured vehicle button wins for the vehicle role.
+        self._role_buttons={}
+        for eid,role in self._roles.items():
+            self._role_buttons[role]=f"button.{eid.split('.',1)[1]}_update_location"
+        if self._update_button:
+            self._role_buttons["vehicle"]=self._update_button
+        self._last_candidate_press={}
         self._attr_native_value=LABELS["inactive"]
     async def async_added_to_hass(self):
         for eid in self._roles:
@@ -59,8 +68,28 @@ class PairStatusSensor(SensorEntity):
         self._refresh_status()
     @callback
     def _tick(self,_now):
+        self._press_before_stationary_check()
         self._refresh_status()
         self._maybe_press_refresh()
+    @callback
+    def _press_before_stationary_check(self):
+        """While active and a tracker looks stopped, press its
+        update-location button (throttled 2 min/role) so a fresh
+        point arrives before the 5-min stationary exit check."""
+        now=time.time()
+        for role in self._logic.refresh_candidates(now):
+            if now-self._last_candidate_press.get(role,0)<120:
+                continue
+            btn=self._role_buttons.get(role)
+            st=self.hass.states.get(btn) if btn else None
+            # unknown is normal for SmartThings buttons; only
+            # missing/unavailable skips
+            if st is None or st.state==STATE_UNAVAILABLE:
+                continue
+            self._last_candidate_press[role]=now
+            _LOGGER.debug("pressing %s before stationary check (%s)",btn,role)
+            self.hass.async_create_task(self.hass.services.async_call(
+                "button","press",{"entity_id":btn}))
     @callback
     def _refresh_status(self):
         v=LABELS[self._logic.status(time.time())]
