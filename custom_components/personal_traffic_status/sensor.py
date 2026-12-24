@@ -12,13 +12,51 @@ from .const import (CONF_NAME, CONF_VEHICLE_TRACKER, CONF_PHONE_TRACKER,
     CONF_UPDATE_BUTTON, CONF_UPDATE_INTERVAL_MIN,
     DEFAULT_PROXIMITY_M, DEFAULT_MOVE_M, DEFAULT_STATIONARY_MIN,
     DEFAULT_UPDATE_INTERVAL_MIN)
-from .logic import PairLogic, RefreshLogic
+from .logic import PairLogic, RefreshLogic, haversine_m
 
 _LOGGER = logging.getLogger(__name__)
 LABELS={"active":"執行中","inactive":"非執行中"}
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([PairStatusSensor(hass, entry)])
+    async_add_entities([PairStatusSensor(hass, entry),
+                        PairDistanceSensor(hass, entry)])
+
+class PairDistanceSensor(SensorEntity):
+    """Vehicle-phone distance in metres (2026-12-24 user ask:
+    a dedicated White-phone distance sensor). Raw latest-point
+    distance; aligned value rides as an attribute on the status
+    sensor."""
+    _attr_has_entity_name=True
+    _attr_icon="mdi:map-marker-distance"
+    _attr_native_unit_of_measurement="m"
+    _attr_device_class="distance"
+    _attr_state_class="measurement"
+    def __init__(self,hass,entry):
+        self.hass=hass
+        d={**entry.data,**entry.options}
+        self._attr_unique_id=f"{entry.entry_id}_pair_distance"
+        self._attr_name=f"{d.get(CONF_NAME,'個人交通狀態')}距離"
+        self._trackers=[d[CONF_VEHICLE_TRACKER],d[CONF_PHONE_TRACKER]]
+        self._attr_native_value=None
+    async def async_added_to_hass(self):
+        self.async_on_remove(async_track_state_change_event(
+            self.hass,self._trackers,self._handle))
+        self._recompute()
+    @callback
+    def _handle(self,_event):
+        self._recompute()
+    @callback
+    def _recompute(self):
+        pts=[]
+        for eid in self._trackers:
+            st=self.hass.states.get(eid)
+            if st is None: return
+            lat=st.attributes.get("latitude"); lon=st.attributes.get("longitude")
+            if lat is None or lon is None: return
+            pts.append((lat,lon))
+        v=round(haversine_m(*pts[0],*pts[1]))
+        if v!=self._attr_native_value:
+            self._attr_native_value=v; self.async_write_ha_state()
 
 class PairStatusSensor(SensorEntity):
     _attr_has_entity_name=True
