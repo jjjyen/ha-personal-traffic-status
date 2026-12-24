@@ -302,32 +302,24 @@ class RefreshLogicTests(unittest.TestCase):
         self.assertTrue(r.should_press(600, active=False, button_available=True))
 
 
-class ArrivalExitTests(unittest.TestCase):
-    def _active_logic(self):
-        from logic import PairLogic
+class EitherStationaryExitTests(unittest.TestCase):
+    def test_phone_stationary_5min_exits_anywhere(self):
         logic = PairLogic()
+        feed(logic, "phone", 5000, 1000)      # anchor far from home
+        feed(logic, "vehicle", 5000, 1000)
         logic.active = True
-        return logic
-
-    def test_either_tracker_home_5min_exits(self):
-        logic = self._active_logic()
-        logic.set_home("vehicle", True, 1000)
-        logic.check_arrival(1299)
+        feed(logic, "phone", 5010, 1299)      # still same place, <5min
         self.assertTrue(logic.active)
-        logic.check_arrival(1300)
+        feed(logic, "phone", 5010, 1301)      # >5min stopped
         self.assertFalse(logic.active)
-        self.assertEqual(logic.exit_reason, "arrived")
+        self.assertEqual(logic.exit_reason, "stationary")
 
-    def test_leaving_home_resets_timer(self):
-        logic = self._active_logic()
-        logic.set_home("phone", True, 1000)
-        logic.set_home("phone", False, 1200)
-        logic.check_arrival(2000)
-        self.assertTrue(logic.active)
-
-    def test_home_while_inactive_no_exit_record(self):
-        from logic import PairLogic
+    def test_moving_resets_stationary_timer(self):
         logic = PairLogic()
-        logic.set_home("vehicle", True, 1000)
-        logic.check_arrival(2000)
-        self.assertIsNone(logic.exit_reason)
+        feed(logic, "vehicle", 0, 1000)
+        logic.active = True
+        feed(logic, "vehicle", 300, 1200)     # moved: timer resets
+        feed(logic, "vehicle", 310, 1499)
+        self.assertTrue(logic.active)
+        feed(logic, "vehicle", 310, 1501)
+        self.assertFalse(logic.active)

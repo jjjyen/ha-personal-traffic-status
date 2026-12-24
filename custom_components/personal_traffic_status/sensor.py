@@ -52,8 +52,6 @@ class PairStatusSensor(SensorEntity):
         # trackers as "now" would fabricate alignment.
         ts=state.last_updated.timestamp() if state.last_updated else time.time()
         self._logic.update(self._roles[eid],a.get("latitude"),a.get("longitude"),a.get("gps_accuracy"),ts)
-        is_home=state.state=="home" or "zone.home" in (a.get("in_zones") or [])
-        self._logic.set_home(self._roles[eid],is_home,ts)
     @callback
     def _handle(self,event):
         ns=event.data.get("new_state")
@@ -61,7 +59,6 @@ class PairStatusSensor(SensorEntity):
         self._refresh_status()
     @callback
     def _tick(self,_now):
-        self._logic.check_arrival(time.time())
         self._refresh_status()
         self._maybe_press_refresh()
     @callback

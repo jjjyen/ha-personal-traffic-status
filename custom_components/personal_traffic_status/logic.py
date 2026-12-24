@@ -2,8 +2,8 @@
 
 Active （執行中） when the two trackers are within proximity_m of each
 other and both have moved at least move_m from their anchors (together).
-Inactive （非執行中） when they separate beyond proximity_m, or the vehicle
-tracker has not moved move_m within stationary_s (vehicle only).
+Inactive （非執行中） when they separate beyond proximity_m, or either
+tracker has not moved move_m within stationary_s.
 
 Time alignment (v0.3.0): the two trackers report asynchronously and at
 very different intervals (e.g. vehicle ~1-5 min, phone ~6 min), so the
@@ -19,13 +19,12 @@ judged on time-aligned points:
   v_older * age), where v_older is the older tracker's recent speed.
   A parked tracker has v ~ 0, so a real walk-away still separates.
 
-Stationary exit is only evaluated when a fresh vehicle point arrives:
-if that point is still within move_m of the last vehicle-movement anchor
-and the last vehicle movement was more than stationary_s ago, exit.
-A mere update gap (no point arriving) never exits; a parked vehicle
-tracker keeps auto-updating (~5 min), so the exit still happens, at most
-one update interval late. If the vehicle tracker stops reporting
-entirely, the status stays 執行中 until a point arrives (known limit).
+Stationary exit (v0.5.0): either tracker stopped at the same place
+(within move_m of its last-movement anchor) for more than stationary_s
+ends the trip, at any location. Evaluated only when a fresh point of
+that tracker arrives; a mere update gap never exits. Whichever tracker
+reports first after arrival triggers it, so the exit is at most one
+update interval of the faster tracker late.
 
 Re-entry hysteresis: after a *distance* exit, if an aligned pair is back
 within proximity_m within REENTRY_WINDOW_S (10 min), resume 執行中
@@ -72,17 +71,14 @@ class PairLogic:
     anchor: dict = field(default_factory=dict)
     move_ts: dict = field(default_factory=dict)
     active: bool = False
-    # vehicle-only stationary tracking, independent of entry anchors
-    vehicle_move_anchor: tuple | None = None
-    last_vehicle_move_ts: float | None = None
     # re-entry hysteresis bookkeeping
     exit_ts: float | None = None
-    exit_reason: str | None = None  # "distance" | "stationary" | "arrived"
-    # role -> ts when that tracker entered the home zone (arrival exit:
-    # either tracker home continuously for arrival_s ends the trip,
-    # 2026-12-24 user rule 「有人到5分鐘就停」)
-    home_since: dict = field(default_factory=dict)
-    arrival_s: float = 300
+    exit_reason: str | None = None  # "distance" | "stationary"
+    # per-role stationary tracking (2026-12-24 user rule: either
+    # tracker stopped at the same place for stationary_s ends the
+    # trip, any location - not only home/office)
+    role_move_anchor: dict = field(default_factory=dict)
+    role_last_move_ts: dict = field(default_factory=dict)
 
     # -- distances -----------------------------------------------------
     def distance_m(self):
@@ -142,30 +138,28 @@ class PairLogic:
             pts = self.distinct.setdefault(role, [])
             pts.append((lat, lon, ts))
             del pts[:-2]
-        if role == "vehicle":
-            self._vehicle_point(lat, lon, ts)
+        self._stationary_point(role, lat, lon, ts)
         self._move_event(role, lat, lon, ts)
         self._evaluate_aligned(ts)
         return True
 
-    def _vehicle_point(self, lat, lon, ts):
-        """Vehicle movement + stationary exit, on fresh vehicle points only."""
-        if self.vehicle_move_anchor is None:
-            self.vehicle_move_anchor = (lat, lon)
-            self.last_vehicle_move_ts = ts
+    def _stationary_point(self, role, lat, lon, ts):
+        """Either-tracker stationary exit, on fresh points of that
+        tracker only: still within move_m of its last-movement anchor
+        and last movement more than stationary_s ago -> exit. A mere
+        update gap never exits."""
+        if role not in self.role_move_anchor:
+            self.role_move_anchor[role] = (lat, lon)
+            self.role_last_move_ts[role] = ts
             return
-        travelled = haversine_m(*self.vehicle_move_anchor, lat, lon)
+        travelled = haversine_m(*self.role_move_anchor[role], lat, lon)
         if travelled >= self.move_m:
-            self.vehicle_move_anchor = (lat, lon)
-            self.last_vehicle_move_ts = ts
+            self.role_move_anchor[role] = (lat, lon)
+            self.role_last_move_ts[role] = ts
         elif (
             self.active
-            and self.last_vehicle_move_ts is not None
-            and ts - self.last_vehicle_move_ts > self.stationary_s
+            and ts - self.role_last_move_ts[role] > self.stationary_s
         ):
-            # Fresh point proves the vehicle still has not moved move_m
-            # since its last movement, longer than the stationary window.
-            # (No point arriving = update gap = never exits here.)
             self._exit(ts, "stationary")
 
     def _move_event(self, role, lat, lon, ts):
@@ -209,23 +203,6 @@ class PairLogic:
         self.exit_reason = reason
         self.move_ts.clear()
         self.anchor.clear()
-
-    def set_home(self, role, is_home, ts):
-        """Record home-zone presence; either tracker home for
-        arrival_s continuously exits (checked here and on tick)."""
-        if is_home:
-            self.home_since.setdefault(role, ts)
-        else:
-            self.home_since.pop(role, None)
-        self.check_arrival(ts)
-
-    def check_arrival(self, ts):
-        if not self.active:
-            return
-        for since in self.home_since.values():
-            if ts - since >= self.arrival_s:
-                self._exit(ts, "arrived")
-                return
 
     def status(self, ts):
         """Current status. Pure getter: exits are evaluated on point
