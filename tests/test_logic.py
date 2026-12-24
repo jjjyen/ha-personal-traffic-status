@@ -300,3 +300,34 @@ class RefreshLogicTests(unittest.TestCase):
         self.assertTrue(r.should_press(300, active=False, button_available=True))
         self.assertFalse(r.should_press(599, active=False, button_available=True))
         self.assertTrue(r.should_press(600, active=False, button_available=True))
+
+
+class ArrivalExitTests(unittest.TestCase):
+    def _active_logic(self):
+        from logic import PairLogic
+        logic = PairLogic()
+        logic.active = True
+        return logic
+
+    def test_either_tracker_home_5min_exits(self):
+        logic = self._active_logic()
+        logic.set_home("vehicle", True, 1000)
+        logic.check_arrival(1299)
+        self.assertTrue(logic.active)
+        logic.check_arrival(1300)
+        self.assertFalse(logic.active)
+        self.assertEqual(logic.exit_reason, "arrived")
+
+    def test_leaving_home_resets_timer(self):
+        logic = self._active_logic()
+        logic.set_home("phone", True, 1000)
+        logic.set_home("phone", False, 1200)
+        logic.check_arrival(2000)
+        self.assertTrue(logic.active)
+
+    def test_home_while_inactive_no_exit_record(self):
+        from logic import PairLogic
+        logic = PairLogic()
+        logic.set_home("vehicle", True, 1000)
+        logic.check_arrival(2000)
+        self.assertIsNone(logic.exit_reason)

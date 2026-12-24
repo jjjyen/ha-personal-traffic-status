@@ -77,7 +77,12 @@ class PairLogic:
     last_vehicle_move_ts: float | None = None
     # re-entry hysteresis bookkeeping
     exit_ts: float | None = None
-    exit_reason: str | None = None  # "distance" | "stationary"
+    exit_reason: str | None = None  # "distance" | "stationary" | "arrived"
+    # role -> ts when that tracker entered the home zone (arrival exit:
+    # either tracker home continuously for arrival_s ends the trip,
+    # 2026-12-24 user rule 「有人到5分鐘就停」)
+    home_since: dict = field(default_factory=dict)
+    arrival_s: float = 300
 
     # -- distances -----------------------------------------------------
     def distance_m(self):
@@ -204,6 +209,23 @@ class PairLogic:
         self.exit_reason = reason
         self.move_ts.clear()
         self.anchor.clear()
+
+    def set_home(self, role, is_home, ts):
+        """Record home-zone presence; either tracker home for
+        arrival_s continuously exits (checked here and on tick)."""
+        if is_home:
+            self.home_since.setdefault(role, ts)
+        else:
+            self.home_since.pop(role, None)
+        self.check_arrival(ts)
+
+    def check_arrival(self, ts):
+        if not self.active:
+            return
+        for since in self.home_since.values():
+            if ts - since >= self.arrival_s:
+                self._exit(ts, "arrived")
+                return
 
     def status(self, ts):
         """Current status. Pure getter: exits are evaluated on point
